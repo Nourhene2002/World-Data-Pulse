@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Globe Interactif — World Data Pulse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Serif+Display&display=swap" rel="stylesheet" />
+  <!-- D3.js v7 chargé localement ou depuis CDN -->
+  <script src="d3.min.js"></script>
+  <!-- TopoJSON pour décoder les géométries pays -->
+  <script src="https://unpkg.com/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <style>
+    /* ============================================================
+       VARIABLES & RESET
+    ============================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white:   #ffffff;
+      --bg:      #f7f8fa;
+      --text:    #1a1d23;
+      --muted:   #6b7280;
+      --border:  #e5e7eb;
+      --teal:    #0f9b8e;
+      --teal-l:  #e0f5f3;
+      --amber:   #d97706;
+      --amber-l: #fef3c7;
+      --blue:    #2563eb;
+      --blue-l:  #eff6ff;
+      --radius:  14px;
+      --shadow:  0 2px 16px rgba(0,0,0,.07);
+      --font:    'DM Sans', sans-serif;
+      --serif:   'DM Serif Display', serif;
+    }
+
+    body {
+      font-family: var(--font);
+      background: var(--white);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ============================================================
+       HEADER COMMUN
+    ============================================================ */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 48px;
+      border-bottom: 1px solid var(--border);
+      background: var(--white);
+      position: sticky;
+      top: 0;
+      z-index: 200;
+    }
+
+    .logo { font-family: var(--serif); font-size: 1.4rem; letter-spacing: -.5px; }
+    .logo span { color: var(--teal); }
+
+    nav { display: flex; gap: 8px; }
+    nav a {
+      text-decoration: none; /* Enlève le soulignement par défaut */
+      font-size: .85rem;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 7px 16px;
+      border-radius: 30px;
+      border: 1px solid transparent;
+      transition: all .2s;
+    }
+    nav a:hover { color: var(--text); background: var(--bg); border-color: var(--border); }
+    nav a.active { color: var(--teal); background: var(--teal-l); border-color: var(--teal-l); }
+
+    /* ============================================================
+       MISE EN PAGE PRINCIPALE
+    ============================================================ */
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 280px 1fr;
+    }
+
+    /* ============================================================
+       PANNEAU LATÉRAL GAUCHE (contrôles)
+    ============================================================ */
+    aside {
+      padding: 32px 24px;
+      border-right: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 28px;
+    }
+
+    .panel-title {
+      font-size: .7rem;
+      font-weight: 600;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    /* Sélecteur d'indicateur */
+    .indicator-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--white);
+      cursor: pointer;
+      font-family: var(--font);
+      font-size: .88rem;
+      color: var(--text);
+      transition: all .2s;
+      margin-bottom: 6px;
+    }
+
+    .indicator-btn:hover { border-color: var(--teal); background: var(--teal-l); }
+    .indicator-btn.active { border-color: var(--teal); background: var(--teal-l); color: var(--teal); font-weight: 600; }
+
+    .indicator-dot {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Infos du pays sélectionné */
+    #country-info {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      min-height: 140px;
+    }
+
+    #country-name {
+      font-family: var(--serif);
+      font-size: 1.2rem;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: .82rem;
+      color: var(--muted);
+      padding: 5px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .info-row:last-child { border-bottom: none; }
+    .info-row strong { color: var(--text); font-weight: 600; }
+
+    /* Légende de la carte choroplèthe */
+    #legend {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .legend-bar {
+      height: 10px;
+      border-radius: 5px;
+      background: linear-gradient(to right, #e0f5f3, #0f9b8e, #065f58);
+    }
+
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: .75rem;
+      color: var(--muted);
+    }
+
+    /* Bouton rotation auto */
+    #btn-rotate {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--white);
+      cursor: pointer;
+      font-family: var(--font);
+      font-size: .9rem;
+      font-weight: 500;
+      color: var(--text);
+      transition: all .2s;
+    }
+    #btn-rotate:hover { background: var(--teal-l); border-color: var(--teal); color: var(--teal); }
+    #btn-rotate.on    { background: var(--teal); color: var(--white); border-color: var(--teal); }
+
+    /* ============================================================
+       ZONE DU GLOBE (D3)
+    ============================================================ */
+    #globe-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--white);
+      position: relative;
+    }
+
+    /* SVG du globe remplit toute la zone */
+    #globe-svg { width: 100%; height: 100%; }
+
+    /* ============================================================
+       INFOBULLE flottante
+    ============================================================ */
+    #tooltip {
+      position: fixed;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      pointer-events: none;
+      box-shadow: var(--shadow);
+      font-size: .82rem;
+      opacity: 0;
+      transition: opacity .15s;
+      z-index: 999;
+      max-width: 200px;
+    }
+
+    #tooltip.visible { opacity: 1; }
+    #tooltip strong { display: block; font-size: .95rem; font-weight: 600; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">World Data <span>Pulse</span></div>
+    <nav>
+      <a href="index.html">Accueil</a>
+      <a href="globe.html" class="active">Globe interactif</a>
+      <a href="climat.html">Climat</a>
+      <a href="economie.html">Économie</a>
+    </nav>
+  </header>
+
+  <!-- INFOBULLE PAYS -->
+  <div id="tooltip"><strong id="tt-name">—</strong><span id="tt-value">—</span></div>
+
+  <main>
+    <!-- PANNEAU DE CONTRÔLE -->
+    <aside>
+      <div>
+        <div class="panel-title">Indicateur affiché</div>
+
+        <!-- Boutons de sélection d'indicateur -->
+        <button class="indicator-btn active" data-key="gdp" onclick="setIndicator('gdp', this)">
+          <span class="indicator-dot" style="background:#d97706"></span>PIB par habitant
+        </button>
+        <button class="indicator-btn" data-key="co2" onclick="setIndicator('co2', this)">
+          <span class="indicator-dot" style="background:#e05c3a"></span>Émissions CO₂
+        </button>
+        <button class="indicator-btn" data-key="pop" onclick="setIndicator('pop', this)">
+          <span class="indicator-dot" style="background:#2563eb"></span>Population
+        </button>
+        <button class="indicator-btn" data-key="hdi" onclick="setIndicator('hdi', this)">
+          <span class="indicator-dot" style="background:#0f9b8e"></span>IDH
+        </button>
+      </div>
+
+      <!-- Légende choroplèthe dynamique -->
+      <div>
+        <div class="panel-title">Échelle de couleur</div>
+        <div id="legend">
+          <div class="legend-bar" id="legend-bar"></div>
+          <div class="legend-labels">
+            <span id="leg-min">—</span>
+            <span id="leg-mid">—</span>
+            <span id="leg-max">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Fiche pays -->
+      <div>
+        <div class="panel-title">Pays sélectionné</div>
+        <div id="country-info">
+          <div id="country-name">Cliquez un pays</div>
+          <div id="country-details"></div>
+        </div>
+      </div>
+
+      <!-- Rotation auto -->
+      <button id="btn-rotate" onclick="toggleRotation()">⟳ Rotation automatique</button>
+    </aside>
+
+    <!-- GLOBE SVG (rendu par D3) -->
+    <div id="globe-container">
+      <svg id="globe-svg"></svg>
+    </div>
+  </main>
+
+  <!-- ============================================================
+       SCRIPT D3.js — GLOBE INTERACTIF
+  ============================================================ -->
+  <script>
+  // ----------------------------------------------------------------
+  // 1. DONNÉES EMBEDDED (suffisantes pour la démo)
+  //    Source simplifiée : World Bank / Our World in Data 2022
+  // ----------------------------------------------------------------
+  const COUNTRY_DATA = {};
+
+  // Palettes de couleurs par indicateur
+  const INDICATORS = {
+    gdp: {
+      label: "PIB/hab (USD)",
+      min: 0, max: 1, mid: "—",
+      minL: "—", maxL: "—",
+      colors: ["#fef9ec","#fde68a","#d97706","#92400e"],
+      fmt: v => v != null ? `$${Math.round(v).toLocaleString('fr')}` : "N/D"
+    },
+    co2: {
+      label: "CO₂ (t/hab/an)",
+      min: 0, max: 1, mid: "—",
+      minL: "—", maxL: "—",
+      colors: ["#fff0eb","#fca5a5","#e05c3a","#7f1d1d"],
+      fmt: v => v != null ? `${v.toFixed(1)} t/hab` : "N/D"
+    },
+    pop: {
+      label: "Population (M)",
+      min: 0, max: 1, mid: "—",
+      minL: "—", maxL: "—",
+      colors: ["#eff6ff","#93c5fd","#2563eb","#1e3a8a"],
+      fmt: v => v != null ? `${Math.round(v).toLocaleString('fr')} millions` : "N/D"
+    },
+    hdi: {
+      label: "IDH (0–1)",
+      min: 0.3, max: 1.0, mid: "—",
+      minL: "—", maxL: "—",
+      colors: ["#e0f5f3","#5bc4bb","#0f9b8e","#065f58"],
+      fmt: v => v != null ? v.toFixed(3) : "N/D"
+    }
+  };
+
+  // ----------------------------------------------------------------
+  // 2. ÉTAT GLOBAL
+  // ----------------------------------------------------------------
+  let currentIndicator = "gdp"; // Indicateur actuellement affiché
+  let rotating = false; // La rotation automatique du globe nest pas active
+  let rotateTimer = null; // Timer qui contrôle la rotation
+  let selectedCountry = null; // Aucun pays actuellement sélectionné
+
+  const GDP_SERIES = {};
+  const POP_SERIES = {};
+  const HDI_SERIES = {};
+  const CO2_SERIES = {};
+  const COUNTRY_NAMES = {};
+  const COUNTRY_CODE_NAMES = {};
+
+  // ----------------------------------------------------------------
+  // 3. INITIALISATION DU GLOBE D3
+  // ----------------------------------------------------------------
+  const container = document.getElementById('globe-container');
+  const svg = d3.select('#globe-svg'); // selectionner un svg 
+
+  let W, H, R;
+
+  function resize() {
+    W = container.clientWidth; // Largeur du conteneur (ex: 800px)
+    H = container.clientHeight; // Hauteur du conteneur (ex: 600px)
+    R = Math.min(W, H) / 2 - 40; // Rayon = la plus petite dimension /2 - 40px
+    svg.attr('viewBox', `0 0 ${W} ${H}`);  // Définit la zone de dessin SVG
+    projection // Met à jour la projection
+      .scale(R)
+      .translate([W / 2, H / 2]);
+    render();  // Redessine tout
+  }
+
+  const projection = d3.geoOrthographic() // projection cartographique fournie par D3.js qui représente la Terre comme vue depuis l'espace, en 3D apparente.
+    .clipAngle(90)
+    .precision(.1);
+
+  const path = d3.geoPath().projection(projection); //transforme des données géographiques en code SVG compréhensible par le navigateur.
+
+
+
+  const g = svg.append('g'); //Crée un conteneur qui va regrouper TOUS les éléments du globe.
+
+  //creation de l'ocean bleu
+  const ocean = g.append('circle')
+    .attr('fill', '#e0f5f3')
+    .attr('stroke', '#cce8e5')
+    .attr('stroke-width', '1');
+
+  const countriesGroup = g.append('g').attr('class', 'countries'); // groupes de pays
+
+  const graticuleGroup = g.append('g').attr('class', 'graticule'); //Groupe du graticule (grille de latitude/longitude)
+  const graticule = d3.geoGraticule()(); //la grille de lignes qui représentent les parallèles (latitude) et méridiens (longitude).
+
+  graticuleGroup.append('path')
+    .datum(graticule)
+    .attr('fill', 'none')
+    .attr('stroke', 'rgba(255,255,255,0.3)')
+    .attr('stroke-width', '.5');
+
+  // ----------------------------------------------------------------
+  // 4. CHARGEMENT DES GÉOMÉTRIES TOPOJSON
+  //    (fichier world-110m.json — Natural Earth via CDN)
+  // ----------------------------------------------------------------
+  const TOPO_URL = 'data/geographie/countries-110m.json';
+
+  // Correspondance code numérique → ISO alpha-3
+  // (les 30 pays présents dans nos données)
+  const NUM_TO_ISO = {
+    "840":"USA","156":"CHN","276":"DEU","250":"FRA","826":"GBR",
+    "392":"JPN","356":"IND","76":"BRA","643":"RUS","36":"AUS",
+    "124":"CAN","710":"ZAF","566":"NGA","484":"MEX","360":"IDN",
+    "682":"SAU","32":"ARG","586":"PAK","578":"NOR","752":"SWE",
+    "724":"ESP","380":"ITA","410":"KOR","792":"TUR","818":"EGY",
+    "616":"POL","764":"THA","12":"DZA","504":"MAR","788":"TUN",
+    "528":"NLD","756":"CHE","56":"BEL","372":"IRL","208":"DNK",
+    "040":"AUT","246":"FIN"
+  };
+
+  let worldData;
+
+  function normalizeTopoId(id) {
+    const n = Number(id);
+    return Number.isFinite(n) ? String(n) : String(id);
+  }
+
+  async function loadCountryCodeNames() { //changement des données des  codes ISO des pays
+    const text = await fetch('data/geographie/country-codes.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+    rows.forEach(row => {
+      const code = (row.code || '').trim();
+      const name = (row.name || '').trim();
+      if (code) COUNTRY_CODE_NAMES[code] = name;
+    });
+  }
+
+  async function loadCountryNames() { //changement des données des noms des pays
+    const text = await fetch('data/economie/WDI_CSV/WDICountry.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+    rows.forEach(row => {
+      const code = (row["Country Code"] || '').trim();
+      const name = (row["Short Name"] || row["Table Name"] || '').trim();
+      if (code && name) COUNTRY_NAMES[code] = name;
+    });
+  }
+
+  async function loadWDIData() { //charge les données économiques de la Banque mondiale (PIB et Population)
+    const text = await fetch('data/economie/WDI_CSV/WDICSV.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row["Country Code"] || '').trim();
+      const indicator = (row["Indicator Code"] || '').trim();
+      if (!code || code.length !== 3) return;
+
+      for (let year = 1960; year <= 2025; year++) {
+        const value = parseFloat(row[String(year)]);
+        if (!Number.isFinite(value)) continue;
+
+        if (indicator === 'NY.GDP.PCAP.CD' && value > 0) {
+          if (!GDP_SERIES[code]) GDP_SERIES[code] = {};
+          GDP_SERIES[code][year] = value;
+        } else if (indicator === 'SP.POP.TOTL' && value > 0) {
+          if (!POP_SERIES[code]) POP_SERIES[code] = {};
+          POP_SERIES[code][year] = value / 1000000;
+        }
+      }
+    });
+  }
+
+  //IDH est un indicateur composite qui mesure le développement d'un pays sur 3 critères
+  //santé, Education et niveau de vie
+  async function loadHDIData() { //charge les données de l'IDH (Indice de Développement Humain)
+    const text = await fetch('data/economie/hdi_data.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row.iso3 || '').trim();
+      if (!code) return;
+      if (!HDI_SERIES[code]) HDI_SERIES[code] = {};
+
+      for (let year = 1990; year <= 2022; year++) {
+        const value = parseFloat(row[`hdi_${year}`]);
+        if (Number.isFinite(value) && value > 0) {
+          HDI_SERIES[code][year] = value;
+        }
+      }
+    });
+  }
+
+  async function loadCO2Data() { // charge les données d'émissions de CO₂ par habitant
+    const text = await fetch('data/climat/owid-co2-data.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row.iso_code || '').trim();
+      const year = parseInt(row.year, 10);
+      const value = parseFloat(row.co2_per_capita);
+      if (!code || !Number.isFinite(year) || !Number.isFinite(value)) return;
+      if (!CO2_SERIES[code]) CO2_SERIES[code] = {};
+      CO2_SERIES[code][year] = value;
+    });
+  }
+
+  function nearestValue(series, year) { //trouve la valeur la plus proche dans une série de données pour une année donnée
+    if (!series) return null;
+    if (series[year] != null) return series[year];
+    const years = Object.keys(series).map(Number).sort((a, b) => Math.abs(a - year) - Math.abs(b - year));
+    return years.length ? series[years[0]] : null;
+  }
+
+  function preferredCountryName(code) {
+    return COUNTRY_NAMES[code] || COUNTRY_CODE_NAMES[code] || code;
+  }
+
+  function buildCountryData() {
+    const allCodes = new Set([
+      ...Object.keys(GDP_SERIES),
+      ...Object.keys(POP_SERIES),
+      ...Object.keys(HDI_SERIES),
+      ...Object.keys(CO2_SERIES)
+    ]);
+
+    allCodes.forEach(code => {
+      const gdp = nearestValue(GDP_SERIES[code], 2022);
+      const pop = nearestValue(POP_SERIES[code], 2022);
+      const hdi = nearestValue(HDI_SERIES[code], 2022);
+      const co2 = nearestValue(CO2_SERIES[code], 2022);
+
+      COUNTRY_DATA[code] = {
+        name: preferredCountryName(code),
+        gdp: gdp,
+        co2: co2,
+        pop: pop,
+        hdi: hdi
+      };
+    });
+  }
+
+  function niceLegendValue(value, indicator) {// formate les nombres pour les rendre lisibles par l'utilisateur dans la légende du globe.
+    if (!Number.isFinite(value)) return "—";
+    if (indicator === "gdp") return Math.round(value).toLocaleString('fr');
+    if (indicator === "co2") return value.toFixed(1);
+    if (indicator === "pop") return value >= 1000 ? `${(value / 1000).toFixed(1)} Md` : `${Math.round(value)}`;
+    if (indicator === "hdi") return value.toFixed(2);
+    return String(value);
+  }
+
+  function computeIndicatorRanges() { /*calcule automatiquement les valeurs minimales, maximales et médianes pour chaque indicateur 
+    (PIB, CO₂, Population, IDH) afin de construire la légende et l'échelle de couleurs du globe.*/
+    Object.keys(INDICATORS).forEach(key => {
+      const values = Object.values(COUNTRY_DATA)
+        .map(d => d[key])
+        .filter(v => Number.isFinite(v));
+
+      if (!values.length) return;
+
+      const min = d3.min(values);
+      const max = d3.max(values);
+      const mid = (min + max) / 2;
+
+      INDICATORS[key].min = min;
+      INDICATORS[key].max = max;
+      INDICATORS[key].mid = niceLegendValue(mid, key);
+      INDICATORS[key].minL = niceLegendValue(min, key);
+      INDICATORS[key].maxL = niceLegendValue(max, key);
+    });
+
+    INDICATORS.hdi.min = Math.min(0.3, INDICATORS.hdi.min);
+    INDICATORS.hdi.max = Math.max(1.0, INDICATORS.hdi.max);
+    INDICATORS.hdi.mid = niceLegendValue((INDICATORS.hdi.min + INDICATORS.hdi.max) / 2, "hdi");
+    INDICATORS.hdi.minL = niceLegendValue(INDICATORS.hdi.min, "hdi");
+    INDICATORS.hdi.maxL = niceLegendValue(INDICATORS.hdi.max, "hdi");
+  }
+
+  //initialisation des données
+  async function initData() {
+    await Promise.all([
+      loadCountryCodeNames(),
+      loadCountryNames(),
+      loadWDIData(),
+      loadHDIData(),
+      loadCO2Data()
+    ]);
+    buildCountryData();
+    computeIndicatorRanges();
+  }
+
+  // initialisation de la globe
+  async function initGlobe() {
+    try {
+      await initData();
+      worldData = await d3.json(TOPO_URL);
+      //charge un fichier JSON (contenant la carte du monde) depuis le serveur et attend qu'il soit complètement chargé avant de continuer
+      const countries = topojson.feature(worldData, worldData.objects.countries);
+
+      countriesGroup.selectAll('path') //countriesGroup.selectAll('path')
+        .data(countries.features) //Attache les données des pays
+        .join('path') //Crée un <path> par pays
+          .attr('class', 'country')
+          .attr('stroke', 'white')
+          .attr('stroke-width', '.4')
+          .attr('cursor', 'pointer') //Curseur main
+          .on('mousemove', onMousemove) //Affiche infobulle au survol
+          .on('mouseleave', onMouseleave) //Cache infobulle
+          .on('click', onClick); //Clic = affiche détails
+
+      colorize();//Colore les pays
+      enableDrag(); //Active rotation
+      resize();
+      window.addEventListener('resize', resize); //Réagit au redimensionnement
+    } catch (error) {
+      document.getElementById('globe-container').innerHTML =
+        '<p style="color:#6b7280;padding:40px;text-align:center">Chargement du globe...<br><small>Vérifier les fichiers du dossier data/</small></p>';
+      console.error(error);
+    }
+  }
+
+  initGlobe();
+
+  // ----------------------------------------------------------------
+  // 5. RENDU DU GLOBE (chemin + océan + graticule)
+  // ----------------------------------------------------------------
+  function render() {
+    const center = [W / 2, H / 2];
+
+    // Cercle océan
+    ocean.attr('cx', center[0]).attr('cy', center[1]).attr('r', R);
+
+    // Redessiner tous les chemins avec la projection courante
+    g.selectAll('path').attr('d', path);
+  }
+
+  // ----------------------------------------------------------------
+  // 6. COLORISATION CHOROPLÈTHE
+  //    Chaque pays reçoit une couleur selon la valeur de l'indicateur
+  // ----------------------------------------------------------------
+  function colorize() {
+    const ind = INDICATORS[currentIndicator];
+
+    // Échelle de couleur D3 linéaire interpolée
+    const colorScale = d3.scaleLinear()
+      .domain([ind.min, ind.max])
+      .range([ind.colors[0], ind.colors[ind.colors.length - 1]])
+      .interpolate(d3.interpolateRgb.gamma(2.2));
+
+    // Mettre à jour la légende
+    document.getElementById('legend-bar').style.background =
+      `linear-gradient(to right, ${ind.colors.join(',')})`; //la legende prend la degradation de couleur de l'indicateur selectionne 
+    document.getElementById('leg-min').textContent = ind.minL;
+    document.getElementById('leg-mid').textContent = ind.mid;
+    document.getElementById('leg-max').textContent = ind.maxL;
+
+    // Appliquer la couleur à chaque chemin pays
+    countriesGroup.selectAll('path')
+      .transition()
+      .duration(300)
+      .attr('fill', d => {
+        const iso = NUM_TO_ISO[normalizeTopoId(d.id)];
+        const val = iso && COUNTRY_DATA[iso] ? COUNTRY_DATA[iso][currentIndicator] : null;
+        return val !== null && val !== undefined && Number.isFinite(val) ? colorScale(val) : '#e5e7eb';
+      });
+  }
+
+  // ----------------------------------------------------------------
+  // 7. DRAG — ROTATION DU GLOBE PAR GLISSER-DÉPOSER
+  // ----------------------------------------------------------------
+  function enableDrag() { //Permet de faire pivoter le globe avec la souris
+    let startPos = null; // Position de départ de la souris (x, y)
+    let startRot = null; // Rotation de départ du globe [longitude, latitude, angle]
+    //exécute une fonction sur l'élément sélectionné
+    svg.call(d3.drag() //crée un comportement de glisser-déposer
+      .on('start', event => { //quand l'utilisateur commence à cliquer et glisser.
+        startPos = [event.x, event.y]; //Stocke les coordonnées pixels de la souris au moment du clic.
+        startRot = projection.rotate().slice(); //retourne la rotation actuelle et cree une copie
+        if (rotateTimer) { rotateTimer.stop(); rotateTimer = null; }
+        //pendant qu'on glisse, on arrête la rotation automatique (sinon ça gênerait)
+      })
+      .on('drag', event => { //appelé à chaque fois que la souris bouge pendant le glisser.
+        const dx = event.x - startPos[0]; // Déplacement horizontale (x)
+        const dy = event.y - startPos[1]; // Déplacement verticale (y)
+        const sensitivity = 0.3; //Si on bouge la souris de 100px, le globe tourne de 30°.
+        projection.rotate([ //Nouvelle rotation
+          startRot[0] + dx * sensitivity,
+          startRot[1] - dy * sensitivity,
+          startRot[2]
+        ]);
+        render(); //redessine le globe
+      })
+      .on('end', () => { // relâche le clic
+        if (rotating) startAutoRotation(); //Si la rotation automatique était active avant, on la relance
+      })
+    );
+  }
+
+  // ----------------------------------------------------------------
+  // 8. ROTATION AUTOMATIQUE
+  //    Timer D3 qui fait tourner le globe de 0.05°/frame
+  // ----------------------------------------------------------------
+  function toggleRotation() {
+    rotating = !rotating;
+    const btn = document.getElementById('btn-rotate'); //Cherche le bouton 
+    btn.classList.toggle('on', rotating);
+    btn.textContent = rotating ? '⏸ Arrêter' : '⟳ Rotation automatique'; //changement de style
+    if (rotating) startAutoRotation();
+    else if (rotateTimer) { rotateTimer.stop(); rotateTimer = null; }
+  }
+
+  function startAutoRotation() { //rotation de la globe
+    if (rotateTimer) rotateTimer.stop();
+    rotateTimer = d3.timer(() => {
+      const r = projection.rotate();
+      projection.rotate([r[0] + 0.15, r[1], r[2]]);
+      render();
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // 9. INFOBULLES — SURVOL PAYS
+  // ----------------------------------------------------------------
+  const tooltip = document.getElementById('tooltip');
+  const ttName  = document.getElementById('tt-name');
+  const ttValue = document.getElementById('tt-value');
+
+  function onMousemove(event, d) { //Déclenché quand la souris bouge sur un pays
+    const iso = NUM_TO_ISO[normalizeTopoId(d.id)]; //Convertit ID pays en code ISO
+    const data = iso && COUNTRY_DATA[iso]; //Récupère les données du pays
+    const ind  = INDICATORS[currentIndicator]; //Récupère l'indicateur courant
+
+    ttName.textContent  = data ? data.name : (d.properties?.name || `Pays ${d.id}`); //Affiche le nom du pays dans l'infobulle
+    ttValue.textContent = data ? `${ind.label} : ${ind.fmt(data[currentIndicator])}` : "Données non disponibles"; //Affiche la valeur formatée
+
+    tooltip.style.left = `${event.clientX + 12}px`; //Positionne l'infobulle horizontalement
+    tooltip.style.top  = `${event.clientY - 10}px`; //Positionne l'infobulle verticalement
+    tooltip.classList.add('visible'); //Rend l'infobulle visible
+
+    countriesGroup.selectAll('path').attr('opacity', p => p === d ? 1 : 0.7); //Assombrit les autres pays
+  }
+
+  function onMouseleave() {
+    tooltip.classList.remove('visible');
+    countriesGroup.selectAll('path').attr('opacity', 1); //Rendre tous les pays visible
+  }
+
+  // ----------------------------------------------------------------
+  // 10. CLIC PAYS — afficher la fiche détaillée dans le panneau
+  // ----------------------------------------------------------------
+  function onClick(event, d) {
+    const iso = NUM_TO_ISO[normalizeTopoId(d.id)];
+    const data = iso && COUNTRY_DATA[iso];
+
+    if (!data) {
+      document.getElementById('country-name').textContent = d.properties?.name || `Pays ${d.id}`;
+      document.getElementById('country-details').innerHTML = '<p style="color:#6b7280;font-size:.82rem">Données non disponibles</p>';
+      return;
+    }
+
+    selectedCountry = iso;
+    document.getElementById('country-name').textContent = data.name;
+
+    document.getElementById('country-details').innerHTML = `
+      <div class="info-row"><span>💰 PIB/hab</span><strong>${INDICATORS.gdp.fmt(data.gdp)}</strong></div>
+      <div class="info-row"><span>🌡️ CO₂/hab</span><strong>${INDICATORS.co2.fmt(data.co2)}</strong></div>
+      <div class="info-row"><span>👥 Population</span><strong>${INDICATORS.pop.fmt(data.pop)}</strong></div>
+      <div class="info-row"><span>📊 IDH</span><strong>${INDICATORS.hdi.fmt(data.hdi)}</strong></div>
+    `;
+
+    const centroid = d3.geoCentroid(d);
+    const r0 = projection.rotate();
+    d3.transition().duration(800)
+      .tween('rotate', () => {
+        const r1 = [-centroid[0], -centroid[1], r0[2]];
+        const interpolate = d3.interpolate(r0, r1);
+        return t => { projection.rotate(interpolate(t)); render(); };
+      });
+  }
+
+  // ----------------------------------------------------------------
+  // 11. CHANGEMENT D'INDICATEUR (boutons panneau gauche)
+  // ----------------------------------------------------------------
+  function setIndicator(key, btn) {
+    currentIndicator = key;
+    document.querySelectorAll('.indicator-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    colorize();
+  }
+
+  // ----------------------------------------------------------------
+  // 12. ZOOM (molette souris)
+  // ----------------------------------------------------------------
+  svg.call(d3.zoom()
+    .scaleExtent([0.5, 5])
+    .on('zoom', event => {
+      const k = event.transform.k;
+      projection.scale(R * k);
+      ocean.attr('r', R * k);
+      render();
+    })
+  );
+
+  </script>
+</body>
+</html>

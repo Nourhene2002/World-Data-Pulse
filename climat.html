@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Climat — World Data Pulse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Serif+Display&display=swap" rel="stylesheet" />
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3/dist/topojson-client.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white:  #ffffff; --bg: #f7f8fa;
+      --text:   #1a1d23; --muted: #6b7280; --border: #e5e7eb;
+      --teal:   #0f9b8e; --teal-l: #e0f5f3;
+      --coral:  #e05c3a; --coral-l: #fff0eb;
+      --amber:  #d97706; --amber-l: #fef3c7;
+      --radius: 14px; --shadow: 0 2px 16px rgba(0,0,0,.07);
+      --font:   'DM Sans', sans-serif; --serif: 'DM Serif Display', serif;
+    }
+
+    body { font-family: var(--font); background: var(--bg); color: var(--text); }
+
+    /* HEADER */
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 48px; border-bottom: 1px solid var(--border);
+      background: var(--white); position: sticky; top: 0; z-index: 100;
+    }
+    .logo { font-family: var(--serif); font-size: 1.4rem; }
+    .logo span { color: var(--teal); }
+    nav { display: flex; gap: 8px; }
+    nav a {
+      text-decoration: none; font-size: .85rem; font-weight: 500;
+      color: var(--muted); padding: 7px 16px; border-radius: 30px;
+      border: 1px solid transparent; transition: all .2s;
+    }
+    nav a:hover { color: var(--text); background: var(--bg); border-color: var(--border); }
+    nav a.active { color: var(--teal); background: var(--teal-l); border-color: var(--teal-l); }
+
+    /* PAGE TITLE */
+    .page-header {
+      padding: 32px 48px 16px;
+      background: var(--white);
+      border-bottom: 1px solid var(--border);
+    }
+    .page-header h2 { font-family: var(--serif); font-size: 1.8rem; margin-bottom: 6px; }
+    .page-header p  { color: var(--muted); font-size: .9rem; }
+
+    /* MISE EN PAGE */
+    .dashboard {
+      padding: 28px 48px;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      grid-template-rows: auto auto;
+      gap: 20px;
+    }
+
+    /* CARTE PLEINE HAUTEUR À GAUCHE */
+    .card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 18px 20px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-header h3 { font-size: 1rem; font-weight: 600; }
+    .card-header p  { font-size: .8rem; color: var(--muted); margin-top: 3px; }
+
+    .card-body { padding: 16px; }
+
+    /* CONTRÔLE SLIDER ANNÉE */
+    .slider-wrapper {
+      display: flex; align-items: center; gap: 16px; padding: 0 20px 16px;
+    }
+    .slider-wrapper label { font-size: .85rem; color: var(--muted); white-space: nowrap; }
+    .slider-wrapper input[type=range] { flex: 1; accent-color: var(--teal); }
+    #year-display {
+      font-weight: 600; font-size: 1rem; color: var(--teal); min-width: 40px; text-align: center;
+    }
+
+    /* STATS EN LIGNE */
+    .stats-row { display: flex; gap: 12px; }
+    .stat-card {
+      flex: 1; background: var(--bg); border-radius: 10px; padding: 14px 16px;
+    }
+    .stat-card .s-label { font-size: .75rem; color: var(--muted); margin-bottom: 4px; }
+    .stat-card .s-value { font-size: 1.3rem; font-weight: 600; }
+    .stat-card.teal  .s-value { color: var(--teal);  }
+    .stat-card.coral .s-value { color: var(--coral); }
+    .stat-card.amber .s-value { color: var(--amber); }
+
+    /* LÉGENDE */
+    .legend-row { display: flex; align-items: center; gap: 10px; padding: 12px 20px; }
+    .legend-grad {
+      flex: 1; height: 8px; border-radius: 4px;
+      background: linear-gradient(to right, #bfdbfe, #e0f5f3, #fde68a, #f97316, #dc2626, #7f1d1d);
+    }
+    .legend-label { font-size: .75rem; color: var(--muted); }
+
+    /* SVG CARTE */
+    #map-svg    { width: 100%; height: 380px; display: block; }
+    /* SVG COURBE */
+    #trend-svg  { width: 100%; height: 220px; display: block; }
+
+    /* INFOBULLE */
+    #tooltip2 {
+      position: fixed; background: var(--white); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; pointer-events: none;
+      box-shadow: var(--shadow); font-size: .82rem; opacity: 0; transition: opacity .15s;
+      z-index: 999;
+    }
+    #tooltip2.visible { opacity: 1; }
+    #tooltip2 strong { display: block; font-weight: 600; margin-bottom: 3px; }
+
+    /* TOP ÉMETTEURS */
+    .bar-list { display: flex; flex-direction: column; gap: 8px; }
+    .bar-item  { display: flex; align-items: center; gap: 10px; }
+    .bar-name  { font-size: .82rem; width: 120px; flex-shrink: 0; }
+    .bar-track { flex: 1; height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+    .bar-fill  { height: 100%; border-radius: 4px; background: var(--coral); transition: width .6s ease; }
+    .bar-val   { font-size: .78rem; color: var(--muted); width: 50px; text-align: right; }
+
+    .focus-line { stroke: rgba(15,155,142,.25); stroke-dasharray: 4 4; }
+    .focus-dot { fill: #0f9b8e; stroke: white; stroke-width: 2; }
+
+    @media (max-width: 1100px) {
+      .dashboard { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">World Data <span>Pulse</span></div>
+    <nav>
+      <a href="index.html">Accueil</a>
+      <a href="globe.html">Globe interactif</a>
+      <a href="climat.html" class="active">Climat</a>
+      <a href="economie.html">Économie</a>
+    </nav>
+  </header>
+
+  <div class="page-header">
+    <h2>🌡️ Dashboard Climat</h2>
+    <p>Anomalies de température et émissions de CO₂ par pays — sources : NOAA & Our World in Data</p>
+  </div>
+
+  <div id="tooltip2"><strong id="tt2-name">—</strong><span id="tt2-val">—</span></div>
+
+  <div class="dashboard">
+
+    <!-- CARTE CHOROPLÈTHE (gauche, s'étend sur 2 lignes) -->
+    <div class="card" style="grid-row: span 2;">
+      <div class="card-header">
+        <h3>Anomalie de température par pays</h3>
+        <p>Écart moyen par rapport à la période 1951–1980</p>
+      </div>
+
+      <!-- Slider d'année -->
+      <div class="slider-wrapper">
+        <label>Année</label>
+        <input type="range" id="year-slider" min="1990" max="2022" value="2022" step="1"
+               oninput="updateYear(this.value)" />
+        <span id="year-display">2022</span>
+      </div>
+
+      <!-- Légende -->
+      <div class="legend-row">
+        <span class="legend-label">–2°C</span>
+        <div class="legend-grad"></div>
+        <span class="legend-label">+4°C</span>
+      </div>
+
+      <!-- SVG Carte -->
+      <svg id="map-svg"></svg>
+    </div>
+
+    <!-- STATS CLÉS (droite haut) -->
+    <div class="card">
+      <div class="card-header">
+        <h3>Indicateurs clés — <span id="stats-year">2022</span></h3>
+        <p>Données mondiales consolidées</p>
+      </div>
+      <div class="card-body">
+        <div class="stats-row">
+          <div class="stat-card teal">
+            <div class="s-label">Anomalie globale</div>
+            <div class="s-value" id="stat-anom">+1.15°C</div>
+          </div>
+          <div class="stat-card coral">
+            <div class="s-label">CO₂ atm. (ppm)</div>
+            <div class="s-value" id="stat-co2">418 ppm</div>
+          </div>
+          <div class="stat-card amber">
+            <div class="s-label">Émissions / hab</div>
+            <div class="s-value" id="stat-events">--</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- COURBE DE TENDANCE + TOP ÉMETTEURS (droite bas) -->
+    <div class="card">
+      <div class="card-header">
+        <h3>Tendance CO₂ atmosphérique (ppm)</h3>
+        <p>Concentration moyenne annuelle mondiale (Mauna Loa)</p>
+      </div>
+      <svg id="trend-svg"></svg>
+
+      <div class="card-header" style="margin-top:8px;">
+        <h3>Top émetteurs CO₂ (t/hab/an)</h3>
+      </div>
+      <div class="card-body">
+        <div class="bar-list" id="top-emitters"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ================================================================
+       SCRIPT D3 — DASHBOARD CLIMAT
+  ================================================================ -->
+  <script>
+  // ----------------------------------------------------------------
+  // DONNÉES EMBARQUÉES
+  // ----------------------------------------------------------------
+
+  // Anomalie de température par code numérique pays et par année (°C)
+  // (valeurs simplifiées à des fins pédagogiques)
+  const TEMP_DATA = {};
+
+  // Données CO₂ atmosphérique historiques (Mauna Loa, NOAA)
+  const CO2_PPM = [];
+
+  // Stats clés par année (simplifiées)
+  const STATS_BY_YEAR = {};
+
+  // Top émetteurs (fixes, données 2022)
+  const TOP_EMITTERS = [];
+
+  // Correspondance numérique → ISO (même que globe.html)
+  const NUM_TO_ISO = {
+    "840":"USA","156":"CHN","276":"DEU","250":"FRA","826":"GBR",
+    "392":"JPN","356":"IND","76":"BRA","643":"RUS","36":"AUS",
+    "124":"CAN","710":"ZAF","566":"NGA","484":"MEX","360":"IDN",
+    "682":"SAU","32":"ARG","586":"PAK","578":"NOR","752":"SWE",
+    "724":"ESP","380":"ITA","410":"KOR","792":"TUR","818":"EGY",
+    "616":"POL","764":"THA","12":"DZA","504":"MAR","788":"TUN",
+    "528":"NLD","756":"CHE","56":"BEL"
+  };
+
+  const ISO_TO_NUM = Object.fromEntries(
+    Object.entries(NUM_TO_ISO).map(([num, iso]) => [iso, num])
+  );
+
+  const COUNTRY_LABELS = {
+    USA:"États-Unis", CHN:"Chine", DEU:"Allemagne", FRA:"France", GBR:"Royaume-Uni",
+    JPN:"Japon", IND:"Inde", BRA:"Brésil", RUS:"Russie", AUS:"Australie",
+    CAN:"Canada", ZAF:"Afrique du Sud", NGA:"Nigeria", MEX:"Mexique", SAU:"Arabie Saoudite",
+    NOR:"Norvège", SWE:"Suède", ESP:"Espagne", ITA:"Italie", KOR:"Corée du Sud",
+    TUN:"Tunisie", DZA:"Algérie", MAR:"Maroc", EGY:"Égypte", TUR:"Turquie",
+    POL:"Pologne", NLD:"Pays-Bas", CHE:"Suisse", BEL:"Belgique"
+  };
+
+  const regionalFactors = {
+    USA: 0.95, CAN: 1.85, RUS: 3.10, CHN: 1.10, IND: 0.75, BRA: 0.05,
+    AUS: 1.00, FRA: 0.65, DEU: 0.85, GBR: 0.70, NOR: 2.10, SWE: 1.95,
+    ESP: 0.90, ITA: 0.85, JPN: 0.95, KOR: 1.00, TUN: 0.80, DZA: 0.70,
+    MAR: 0.75, ZAF: 0.45, EGY: 0.85, TUR: 1.00, POL: 1.10, NLD: 0.75,
+    CHE: 0.70, BEL: 0.72, MEX: 0.80, SAU: 1.20
+  };
+  //Ces facteurs servent à simuler les différences de température entre les régions du monde.
+
+  const countryMap = {
+    "United States": "USA",
+    "China": "CHN",
+    "Germany": "DEU",
+    "France": "FRA",
+    "United Kingdom": "GBR",
+    "Japan": "JPN",
+    "India": "IND",
+    "Brazil": "BRA",
+    "Russia": "RUS",
+    "Russian Federation": "RUS",
+    "Australia": "AUS",
+    "Canada": "CAN",
+    "South Africa": "ZAF",
+    "Norway": "NOR",
+    "Sweden": "SWE",
+    "Spain": "ESP",
+    "Italy": "ITA",
+    "South Korea": "KOR",
+    "Tunisia": "TUN",
+    "Algeria": "DZA",
+    "Morocco": "MAR",
+    "Egypt": "EGY",
+    "Egypt, Arab Rep.": "EGY",
+    "Turkey": "TUR",
+    "Poland": "POL",
+    "Netherlands": "NLD",
+    "Switzerland": "CHE",
+    "Belgium": "BEL",
+    "Mexico": "MEX",
+    "Saudi Arabia": "SAU",
+    "Nigeria": "NGA"
+  };
+
+  // ----------------------------------------------------------------
+  // CARTE CHOROPLÈTHE D3 (projection Natural Earth)
+  // ----------------------------------------------------------------
+  let mapFeatures;
+  let currentYear = 2022; //on suppose qu'on etudie a la base l'année 2022
+  let globalTempAnomalies = {};
+  let co2TimeSeries = [];
+  let countryCo2Data = {};
+  let trendDataByYear = {};
+  let focusGroup = null;
+  let xScale = null;
+  let yScale = null;
+
+  // Échelle de couleur anomalie de température
+  // Bleu = froid → Teal = normal → Orange → Rouge = chaud
+  const tempScale = d3.scaleLinear()
+    .domain([-2, 0, 1, 2, 3, 4])
+    .range(["#bfdbfe","#e0f5f3","#fde68a","#f97316","#dc2626","#7f1d1d"])
+    .clamp(true);
+
+  const mapSvg = d3.select('#map-svg'); //sélectionne le conteneur SVG qui va accueillir la carte
+  const mapW = 700, mapH = 380;
+  mapSvg.attr('viewBox', `0 0 ${mapW} ${mapH}`);//système de coordonnées interne (0 à 700 en X, 0 à 380 en Y)
+
+  const mapProj = d3.geoNaturalEarth1() //est une bonne projection pour une carte du monde "classique"
+    .scale(130) // Facteur de zoom
+    .translate([mapW/2, mapH/2]);// Centre la carte (350, 190)
+
+  const mapPath = d3.geoPath().projection(mapProj);
+  const mapG = mapSvg.append('g');
+
+  // Fond océan
+  mapSvg.insert('rect','g')
+    .attr('width', mapW).attr('height', mapH)
+    .attr('fill','#f0faf9').attr('rx',8);
+
+  // Graticule (lignes lat/lon)
+  mapG.append('path')
+    .datum(d3.geoGraticule()())
+    .attr('fill','none').attr('stroke','rgba(0,0,0,.05)').attr('stroke-width','.4')
+    .attr('d', mapPath);
+
+  // Tooltip
+  const tt2 = document.getElementById('tooltip2');
+  const tt2Name = document.getElementById('tt2-name');
+  const tt2Val  = document.getElementById('tt2-val');
+
+  // ----------------------------------------------------------------
+  // CHARGEMENT DES FICHIERS DU DOSSIER data/climat
+  /*L'anomalie de température est l'écart entre 
+  la température d'une année donnée et la moyenne de référence (1951-1980).*/
+  // ----------------------------------------------------------------
+  async function loadTemperatureData() { //charge les données d'anomalies de température 
+    const text = await fetch('data/climat/GLB.Ts+dSST.csv').then(r => r.text());
+    const lines = text.split(/\r?\n/); //Découpe le texte en tableau de lignes
+
+    let headerIndex = -1; //Recherche de l'en-tête
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes('Year,Jan,Feb')) {
+        headerIndex = i;
+        break;
+      }
+      /*i=0: "# NASA GISS..." → ne contient pas "Year,Jan,Feb"
+i=1: "# Source: ..."  → ne contient pas "Year,Jan,Feb"
+i=2: ""               → ne contient pas "Year,Jan,Feb"
+i=3: "Year,Jan,Feb,..." →  TROUVÉ ! headerIndex = 3*/
+    }
+    if (headerIndex === -1) throw new Error('En-tête NASA introuvable');
+
+    const rows = d3.csvParse(lines.slice(headerIndex).join('\n'));
+    //Extraction des données
+    rows.forEach(row => {
+      const year = parseInt(row.Year, 10);
+      const raw = (row['J-D'] || '').trim();
+      if (!Number.isFinite(year) || raw === '***') return;
+      const val = parseFloat(raw);
+      if (Number.isFinite(val)) globalTempAnomalies[year] = val; //Stocke dans l'objet global
+    });
+  }
+
+  async function loadCO2Data() { //charge les données de concentration de CO₂ atmosphérique
+    const text = await fetch('data/climat/co2_weekly_mlo.csv').then(r => r.text()); //Chargement du fichier
+    const lines = text.split(/\r?\n/);
+
+    let headerIndex = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].trim().startsWith('year,month,day,decimal,average')) {
+        headerIndex = i;
+        break;
+      }
+    }
+    if (headerIndex === -1) throw new Error('En-tête NOAA introuvable');
+
+    const rows = d3.csvParse(lines.slice(headerIndex).join('\n'));
+    const byYear = {}; //Agrégation par année
+
+    rows.forEach(row => {
+      const year = parseInt(row.year, 10);
+      const avg = parseFloat(row.average);
+      if (!Number.isFinite(year) || !Number.isFinite(avg) || avg <= 0) return;
+      if (!byYear[year]) byYear[year] = [];
+      byYear[year].push(avg);
+    });
+
+    co2TimeSeries = Object.keys(byYear)//// ["1990", "1991", ...]
+      .map(y => ({ // Pour chaque année
+        y: +y,// Convertit en nombre
+        v: d3.mean(byYear[y])// calcule la moyenne de toutes les mesures de l'année.
+      }))
+      .filter(d => d.y >= 1990 && d.y <= 2024)// Garde 1990-2024
+      .sort((a, b) => a.y - b.y);// Trie par année croissante
+
+    co2TimeSeries.forEach(d => {
+      CO2_PPM.push({ y: d.y, v: Math.round(d.v * 10) / 10 });
+      trendDataByYear[d.y] = d; //stockage
+    });
+  }
+
+  async function loadCountryCO2Data() {
+    const text = await fetch('data/climat/owid-co2-data.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const country = (row.country || '').trim();
+      const code = countryMap[country];
+      const year = parseInt(row.year, 10);
+      const perCapita = parseFloat(row.co2_per_capita);
+
+      if (!code || !Number.isFinite(year) || !Number.isFinite(perCapita)) return;
+      if (!countryCo2Data[code]) countryCo2Data[code] = {};
+      countryCo2Data[code][year] = perCapita;
+    });
+  }
+
+  async function loadMap() {
+    const worldData = await fetch('data/geographie/countries-110m.json').then(r => r.json());
+    mapFeatures = topojson.feature(worldData, worldData.objects.countries).features;
+  }
+
+  function buildTemperatureProfiles() { //construit un profil de température pour chaque pays en associant un facteur régional à son identifiant numérique.
+    Object.entries(regionalFactors).forEach(([iso, factor]) => {
+      const numId = ISO_TO_NUM[iso];
+      if (!numId) return;
+      TEMP_DATA[numId] = { factor };
+    });
+  }
+
+  function buildStats() {
+    const baseCO2 = trendDataByYear[1990]?.v || CO2_PPM[0]?.v || 0;
+
+    Object.keys(globalTempAnomalies).forEach(y => {
+      const year = +y;
+      if (year < 1990 || year > 2022) return;
+
+      const co2 = trendDataByYear[year]?.v || null;
+      const topValues = Object.values(countryCo2Data)
+        .map(series => series[year])
+        .filter(v => Number.isFinite(v));
+
+      STATS_BY_YEAR[year] = {
+        anom: globalTempAnomalies[year],
+        co2: co2,
+        events: topValues.length ? d3.max(topValues) : null,
+        co2Change: co2 && baseCO2 ? ((co2 - baseCO2) / baseCO2) * 100 : null
+      };
+    });
+  }
+
+  function getCountrySeriesValue(series, year) {
+    if (!series) return null;
+    if (series[year] != null) return series[year];
+    const years = Object.keys(series).map(Number).sort((a, b) => Math.abs(a - year) - Math.abs(b - year));
+    return years.length ? series[years[0]] : null;
+  }
+
+  // ----------------------------------------------------------------
+  // Chargement carte -- Graphique
+  // ----------------------------------------------------------------
+  async function initMap() {
+    if (!mapFeatures) return; //Vérifie que les données sont chargées
+
+    mapG.selectAll('path.country') //Crée un chemin SVG par pays
+      .data(mapFeatures)
+      .join('path')
+        .attr('class','country') //Ajoute une classe CSS
+        .attr('d', mapPath) //Dessine la forme du pays
+        .attr('stroke','white').attr('stroke-width','.3') //Contour blanc
+        .attr('cursor','pointer') //Curseur main
+        .on('mousemove', (event, d) => { //Surveille le survol
+          const anom = getAnom(String(d.id), currentYear);
+          const iso = NUM_TO_ISO[String(d.id)]; //Calcule anomalie + code pays
+          //Mise à jour infobulle
+          tt2Name.textContent = iso ? (COUNTRY_LABELS[iso] || iso) : `Pays ${d.id}`;
+          tt2Val.textContent = anom !== null ? `Anomalie : ${anom >= 0 ? '+' : ''}${anom.toFixed(2)}°C` : "Données non disponibles";
+          tt2.style.left = `${event.clientX+12}px`;
+          tt2.style.top  = `${event.clientY-10}px`;
+          tt2.classList.add('visible');
+        })
+        .on('mouseleave', () => tt2.classList.remove('visible'));//Cache l'infobulle
+
+    colorizeMap(currentYear); //Colore la carte
+  }
+
+  //calculer l'anomalie
+  function getAnom(numId, year) {
+    const profile = TEMP_DATA[numId];
+    const global = globalTempAnomalies[year];
+    if (!profile || !Number.isFinite(global)) return null;
+    return global + profile.factor;
+  }
+
+  function colorizeMap(year) {
+    if (!mapFeatures) return;
+    mapG.selectAll('path.country')
+      .transition().duration(400)
+      .attr('fill', d => {
+        const a = getAnom(String(d.id), year);
+        return a !== null ? tempScale(a) : '#e5e7eb';
+      });
+  }
+
+  // ----------------------------------------------------------------
+  // COURBE DE TENDANCE CO₂ (line chart D3)
+  // ----------------------------------------------------------------
+  const trendSvg = d3.select('#trend-svg');
+  const tW = 380, tH = 220;
+  const tM = { top:20, right:20, bottom:30, left:48 };
+  trendSvg.attr('viewBox', `0 0 ${tW} ${tH}`);
+
+  function initTrendChart() { //crée le graphique d'évolution du CO₂ atmosphérique
+  trendSvg.selectAll('*').remove();
+/*Supprime tous les éléments existants dans le SVG. 
+Utile si la fonction est appelée plusieurs fois (évite les doublons).*/
+  if (!CO2_PPM.length) return;
+//Échelle X (années)
+  xScale = d3.scaleLinear()
+    .domain(d3.extent(CO2_PPM, d => d.y)) // [1990, 2022]
+    .range([tM.left, tW - tM.right]); // [48, 340] pixels
+  //Échelle Y (CO₂ en ppm)
+  yScale = d3.scaleLinear()
+    .domain([
+      Math.floor((d3.min(CO2_PPM, d => d.v) - 4) / 2) * 2,
+      Math.ceil((d3.max(CO2_PPM, d => d.v) + 4) / 2) * 2
+    ])
+    .range([tH - tM.bottom, tM.top]);
+
+  const lineGen = d3.line()
+    .x(d => xScale(d.y))// Position X à partir de l'année
+    .y(d => yScale(d.v))// Position Y à partir de la valeur CO₂
+    .curve(d3.curveCatmullRom.alpha(0.5));// Courbe lisse:courbe arrondie, pas de angles cassés
+//Générateur d'aire
+  const areaGen = d3.area()
+    .x(d => xScale(d.y))// Position X
+    .y0(tH - tM.bottom)// Base (en bas du graphique)
+    .y1(d => yScale(d.v)) // Sommet (courbe)
+    .curve(d3.curveCatmullRom.alpha(0.5)); //zone colorée entre la courbe et l'axe horizontal
+//axe x
+  trendSvg.append('g')
+    .attr('transform', `translate(0,${tH - tM.bottom})`)
+    .call(d3.axisBottom(xScale).tickFormat(d3.format("d")).ticks(6))
+    .call(g => g.select('.domain').remove())
+    .call(g => g.selectAll('.tick line').attr('stroke','#e5e7eb'))
+    .call(g => g.selectAll('text').attr('fill','#6b7280'));
+//axe y
+  trendSvg.append('g')
+    .attr('transform', `translate(${tM.left},0)`)
+    .call(d3.axisLeft(yScale).ticks(5).tickFormat(d => `${d} ppm`))
+    .call(g => g.select('.domain').remove())
+    .call(g => g.selectAll('.tick line').attr('stroke','#e5e7eb'))
+    .call(g => g.selectAll('text').attr('fill','#6b7280'));
+//Grille horizontale (lignes en arrière-plan)
+  trendSvg.append('g')
+    .attr('transform', `translate(${tM.left},0)`)
+    .call(d3.axisLeft(yScale).ticks(5).tickSize(-(tW - tM.left - tM.right)).tickFormat(''))
+    .call(g => g.select('.domain').remove())
+    .call(g => g.selectAll('.tick line').attr('stroke','#f3f4f6').attr('stroke-dasharray','3'));
+
+  const areaPath = trendSvg.append('path')
+    .datum(CO2_PPM)  // Attache les données
+    .attr('fill','#e0f5f3') // Vert-bleu clair
+    .attr('opacity',0.6)// Semi-transparent
+    .attr('d', areaGen);
+//Tracé principal
+  const linePath = trendSvg.append('path')
+    .datum(CO2_PPM)
+    .attr('fill','none')
+    .attr('stroke', '#0f9b8e')// Vert-bleu foncé
+    .attr('stroke-width', 2.5)
+    .attr('stroke-linecap','round')// Extrémités arrondies
+    .attr('stroke-linejoin','round')// Angles arrondis
+    .attr('d', lineGen);
+
+    //Animation de la ligne---------//
+  const totalLength = linePath.node().getTotalLength();// Longueur totale du tracé
+
+  linePath
+    .attr('stroke-dasharray', totalLength)// Motif de tirets = longueur totale
+    .attr('stroke-dashoffset', totalLength)// Cache entièrement la ligne
+    .transition()// Démarre l'animation
+    .duration(2200) // 2.2 secondes
+    .ease(d3.easeCubicInOut)// Accélération puis ralentissement
+    .attr('stroke-dashoffset', 0);// Révèle la ligne progressivement
+
+    //Animation de l'aire
+  areaPath
+    .attr('opacity', 0)// Invisible au début
+    .transition()
+    .delay(250)// Attend 0.25s
+    .duration(1400)// Apparaît en 1.4s
+    .ease(d3.easeQuadOut) // Ralentit vers la fin
+    .attr('opacity', 0.6);
+
+    //Points de données
+  trendSvg.selectAll('circle.data-point')
+    .data(CO2_PPM)
+    .join('circle')
+      .attr('class','data-point')
+      .attr('cx', d => xScale(d.y))
+      .attr('cy', d => yScale(d.v))
+      .attr('r', 0) // Invisible au début
+      .attr('fill','#0f9b8e')
+      .attr('stroke','white')
+      .attr('stroke-width', 1.5)
+      .transition()
+      .delay((d, i) => 500 + i * 45)// Chaque point apparaît avec délai
+      .duration(350)
+      .ease(d3.easeBackOut.overshoot(1.4))
+      .attr('r', 3.5);
+
+  focusGroup = trendSvg.append('g').style('pointer-events', 'none');
+
+  focusGroup.append('line')
+    .attr('class', 'focus-line')
+    .attr('y1', tM.top)
+    .attr('y2', tH - tM.bottom)
+    .attr('opacity', 0);
+
+  focusGroup.append('circle')
+    .attr('class', 'focus-dot')
+    .attr('r', 0);
+//Étiquette de valeur
+  focusGroup.append('text')
+    .attr('class', 'focus-label')
+    .attr('font-size', 10)
+    .attr('font-weight', 600)
+    .attr('fill', '#0f9b8e')
+    .attr('text-anchor', 'start')
+    .attr('opacity', 0);
+}
+
+
+  function updateTrendFocus(year) { //met à jour l'élément de focus (ligne verticale + point + étiquette) sur le graphique CO₂ 
+    if (!focusGroup || !trendDataByYear[year]) return;
+    const d = trendDataByYear[year];
+    const x = xScale(d.y);
+    const y = yScale(d.v);
+
+    focusGroup.select('line')
+      .attr('x1', x)
+      .attr('x2', x);
+
+    focusGroup.select('circle')
+      .attr('cx', x)
+      .attr('cy', y);
+
+    focusGroup.select('text')
+      .attr('x', Math.min(x + 28, tW - tM.right))
+      .attr('y', y - 10)
+      .attr('text-anchor', x > tW - 80 ? 'end' : 'start')
+      .text(`${Math.round(d.v)} ppm`);
+  }
+
+  // ----------------------------------------------------------------
+  // TOP ÉMETTEURS (barres horizontales)
+  // ----------------------------------------------------------------
+  function updateEmitters(year) {  //met à jour le classement des 6 pays les plus émetteurs de CO₂ par habitant
+    //Reçoit l'année sélectionnée
+    const list = Object.entries(countryCo2Data)  // [["FRA", {...}], ["USA", {...}]]
+      .map(([iso, series]) => ({// Transforme chaque entrée
+        iso,// Code pays (ex: "FRA")
+        name: COUNTRY_LABELS[iso] || iso, // Nom lisible (ex: "France")
+        val: getCountrySeriesValue(series, year) // Émissions CO₂ pour cette année
+      }))
+      .filter(d => Number.isFinite(d.val) && d.val > 0)
+      .sort((a, b) => b.val - a.val) // Trie par valeur DÉCROISSANTE
+      .slice(0, 6); // Garde les 6 premiers
+
+
+    //Mise à jour du tableau global
+    TOP_EMITTERS.length = 0;// Vide le tableau (plus rapide que = [])
+    list.forEach(d => TOP_EMITTERS.push(d));
+
+    const emittersDiv = document.getElementById('top-emitters');
+    emittersDiv.innerHTML = '';
+//Vide complètement le contenu HTML de la div des émetteurs.
+    if (!TOP_EMITTERS.length) return;
+
+    const maxVal = TOP_EMITTERS[0].val;
+//Génération des barres
+    TOP_EMITTERS.forEach(d => {
+      const pct = (d.val / maxVal * 100).toFixed(1);
+      emittersDiv.innerHTML += `
+        <div class="bar-item"> <!-- Conteneur d'une ligne -->
+          <span class="bar-name">${d.name}</span>
+          <div class="bar-track"><div class="bar-fill" data-pct="${pct}" style="width:0%"></div></div><!-- 3. Remplissage (barre colorée) -->
+          <span class="bar-val">${d.val.toFixed(1)} t</span>
+        </div>`;
+    });
+
+    requestAnimationFrame(() => { //attend la prochaine frame de rafraîchissement du navigateur (environ 60x par seconde).
+      document.querySelectorAll('.bar-fill').forEach(el => {
+        el.style.width = el.dataset.pct + '%';
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // SLIDER D'ANNÉE — met à jour la carte et les stats
+  // ----------------------------------------------------------------
+  function updateYear(year) {
+    currentYear = +year;
+    document.getElementById('year-display').textContent = year;
+    document.getElementById('stats-year').textContent   = year;
+
+    // Mettre à jour les stats clés
+    const s = STATS_BY_YEAR[currentYear];
+    if (s) {
+      document.getElementById('stat-anom').textContent = `${s.anom >= 0 ? '+' : ''}${s.anom.toFixed(2)}°C`;
+      document.getElementById('stat-co2').textContent = s.co2 != null ? `${Math.round(s.co2)} ppm` : '--- ppm';
+      document.getElementById('stat-events').textContent = s.events != null ? `${s.events.toFixed(1)} t` : '--';
+    }
+
+    // Re-coloriser la carte
+    colorizeMap(currentYear);
+    updateTrendFocus(currentYear);
+    updateEmitters(currentYear);
+  }
+
+  // ----------------------------------------------------------------
+  // INITIALISATION GLOBALE
+  // ----------------------------------------------------------------
+  async function initDashboard() {// initialise tout le dashboard climat
+    try {
+      await Promise.all([// lance plusieurs promesses en parallèle
+        loadTemperatureData(),// Charge anomalies de température (NASA)
+        loadCO2Data(),// Charge CO₂ atmosphérique (NOAA)
+        loadCountryCO2Data(),// Charge émissions CO₂ par pays (OWID)
+        loadMap()// Charge géométries des pays (TopoJSON)
+      ]);
+
+      buildTemperatureProfiles();
+      buildStats();//Calcul des statistiques clés
+      await initMap();// Initialisation de la carte:  fonction asynchrone
+      initTrendChart();//Initialisation du graphique CO₂
+      updateYear(2022); //Mise à jour pour l'année courante
+
+      const years = Object.keys(STATS_BY_YEAR).map(Number).sort((a, b) => a - b);
+      //Configuration du slider des années
+      if (years.length) {
+        const slider = document.getElementById('year-slider');
+        slider.min = Math.max(1990, years[0]);
+        slider.max = Math.min(2022, years[years.length - 1]);
+        slider.value = Math.min(2022, years[years.length - 1]);
+      }
+    } catch (error) {//Capture des erreurs
+      console.error(error);
+      alert("Erreur de chargement des données climat.");
+    }
+  }
+
+  initDashboard();
+  </script>
+</body>
+</html>

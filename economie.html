@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Économie — World Data Pulse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Serif+Display&display=swap" rel="stylesheet" />
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --white:  #ffffff; --bg: #f7f8fa;
+      --text:   #1a1d23; --muted: #6b7280; --border: #e5e7eb;
+      --teal:   #0f9b8e; --teal-l: #e0f5f3;
+      --amber:  #d97706; --amber-l: #fef3c7;
+      --blue:   #2563eb; --blue-l: #eff6ff;
+      --coral:  #e05c3a; --coral-l: #fff0eb;
+      --radius: 14px; --shadow: 0 2px 16px rgba(0,0,0,.07);
+      --font: 'DM Sans', sans-serif; --serif: 'DM Serif Display', serif;
+    }
+
+    body { font-family: var(--font); background: var(--bg); color: var(--text); }
+
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 48px; border-bottom: 1px solid var(--border);
+      background: var(--white); position: sticky; top: 0; z-index: 100;
+    }
+    .logo { font-family: var(--serif); font-size: 1.4rem; }
+    .logo span { color: var(--teal); }
+    nav { display: flex; gap: 8px; }
+    nav a {
+      text-decoration: none; font-size: .85rem; font-weight: 500;
+      color: var(--muted); padding: 7px 16px; border-radius: 30px;
+      border: 1px solid transparent; transition: all .2s;
+    }
+    nav a:hover { color: var(--text); background: var(--bg); border-color: var(--border); }
+    nav a.active { color: var(--amber); background: var(--amber-l); border-color: var(--amber-l); }
+
+    .page-header {
+      padding: 32px 48px 16px; background: var(--white); border-bottom: 1px solid var(--border);
+    }
+    .page-header h2 { font-family: var(--serif); font-size: 1.8rem; margin-bottom: 6px; }
+    .page-header p  { color: var(--muted); font-size: .9rem; }
+
+    .dashboard { padding: 28px 48px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+
+    .card {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    .card-header { padding: 18px 20px 12px; border-bottom: 1px solid var(--border); }
+    .card-header h3 { font-size: 1rem; font-weight: 600; }
+    .card-header p  { font-size: .8rem; color: var(--muted); margin-top: 3px; }
+    .card-body { padding: 16px; }
+
+    /* CONTRÔLES RACING BAR */
+    .controls {
+      display: flex; align-items: center; gap: 12px;
+      padding: 12px 20px; border-bottom: 1px solid var(--border);
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--white); font-family: var(--font); font-size: .85rem;
+      cursor: pointer; font-weight: 500; transition: all .2s; color: var(--text);
+    }
+    .btn:hover { background: var(--bg); }
+    .btn.primary {
+      background: var(--amber); color: var(--white); border-color: var(--amber);
+    }
+    .btn.primary:hover { background: #b45309; }
+
+    #year-badge {
+      font-family: var(--serif); font-size: 2.2rem; color: var(--amber);
+      padding: 0 16px; letter-spacing: -.5px;
+    }
+
+    /* SVG charts */
+    #bar-svg     { width: 100%; height: 360px; display: block; }
+    #scatter-svg { width: 100%; height: 360px; display: block; }
+
+    /* STATISTIQUES RÉSUMÉ */
+    .stats-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+      grid-column: span 2;
+    }
+    .stat-box {
+      background: var(--white); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px 20px;
+    }
+    .stat-box .s-label { font-size: .75rem; color: var(--muted); margin-bottom: 6px; }
+    .stat-box .s-val   { font-size: 1.5rem; font-weight: 600; }
+    .stat-box .s-sub   { font-size: .78rem; color: var(--muted); margin-top: 2px; }
+    .stat-box.amber .s-val { color: var(--amber); }
+    .stat-box.teal  .s-val { color: var(--teal);  }
+    .stat-box.blue  .s-val { color: var(--blue);  }
+    .stat-box.coral .s-val { color: var(--coral); }
+
+    /* Infobulle scatter */
+    #tt-scatter {
+      position: fixed; background: var(--white); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 14px; pointer-events: none;
+      box-shadow: var(--shadow); font-size: .82rem; opacity: 0; transition: opacity .15s;
+      z-index: 999;
+    }
+    #tt-scatter.visible { opacity: 1; }
+    #tt-scatter strong { display: block; font-weight: 600; margin-bottom: 3px; }
+
+    .loader { text-align: center; padding: 60px; color: var(--muted); }
+    .error-message { text-align: center; padding: 60px; color: var(--coral); background: var(--coral-l); border-radius: var(--radius); }
+
+    @media (max-width: 980px) {
+      .dashboard { grid-template-columns: 1fr; padding: 20px; }
+      header, .page-header { padding-left: 20px; padding-right: 20px; }
+      .controls { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">World Data <span>Pulse</span></div>
+    <nav>
+      <a href="index.html">Accueil</a>
+      <a href="globe.html">Globe interactif</a>
+      <a href="climat.html">Climat</a>
+      <a href="economie.html" class="active">Économie</a>
+    </nav>
+  </header>
+
+  <div class="page-header">
+    <h2>📈 Dashboard Économie</h2>
+    <p>PIB par habitant, croissance et développement humain — Banque mondiale / PNUD</p>
+  </div>
+
+  <div id="tt-scatter"><strong id="tts-name">—</strong><span id="tts-val">—</span></div>
+
+  <div id="dashboard-container">
+    <div class="loader">📊 Chargement des données économiques...</div>
+  </div>
+
+  <!-- ================================================================
+       SCRIPT D3 — DASHBOARD ÉCONOMIE
+  ================================================================ -->
+  <script>
+  // ----------------------------------------------------------------
+  // DONNÉES RACING BAR — PIB/hab par pays et par année
+  // Interpolation linéaire entre valeurs réelles clés
+  // ----------------------------------------------------------------
+  const GDP_SERIES = {};
+
+  // Interpolation : obtenir le PIB d'un pays pour une année donnée
+  function getGDP(country, year) {
+    const s = GDP_SERIES[country];
+    if (!s) return 0;
+    const keys = Object.keys(s).map(Number).sort((a,b)=>a-b);
+    if (!keys.length) return 0;
+    if (s[year] != null) return s[year];
+    if (year <= keys[0]) return s[keys[0]];
+    if (year >= keys[keys.length-1]) return s[keys[keys.length-1]];
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (year >= keys[i] && year <= keys[i + 1]) {
+        const t = (year - keys[i]) / (keys[i + 1] - keys[i]);
+        return s[keys[i]] + t * (s[keys[i + 1]] - s[keys[i]]);
+      }
+    }
+    return 0;
+  }
+
+  // Couleur par région (attribution manuelle)
+  const COUNTRY_COLOR = {};
+
+  // ----------------------------------------------------------------
+  // BAR CHART RACING — D3
+  // ----------------------------------------------------------------
+  let barSvg, xBar, yBar, xAxisG;
+  let raceYear = 2000;
+  let raceTimer = null;
+
+  const TOP_N = 10;
+
+  function initBars() {
+    barSvg = d3.select('#bar-svg');//Sélectionne le SVG
+    const bW = 800, bH = 360;	//Dimensions du graphique
+    const bM = { top:16, right:160, bottom:10, left:140 }; //Marges
+    barSvg.attr('viewBox', `0 0 ${bW} ${bH}`); //Définit la zone de dessin
+
+    xBar = d3.scaleLinear().range([bM.left, bW - bM.right]); //Échelle X (valeurs PIB)
+    yBar = d3.scaleBand().range([bM.top, bH - bM.bottom]).padding(.2); //Échelle Y (pays)
+
+    xAxisG = barSvg.append('g')
+      .attr('transform', `translate(0,${bM.top})`); //Groupe pour l'axe X
+
+    window.__barDims = { bW, bH, bM }; //Stockage global
+  }
+
+  function updateBars(year, duration = 600) {
+    raceYear = year;//Stocke l'année
+    document.getElementById('year-badge').textContent = year;
+    document.getElementById('race-slider').value = year; //Mise à jour interface
+
+    const { bW, bH, bM } = window.__barDims; //Récupère dimensions
+
+    const ranked = Object.keys(GDP_SERIES)
+      .map(c => ({ name: c, val: getGDP(c, year) }))
+      .filter(d => d.val > 0)
+      .sort((a, b) => b.val - a.val)
+      .slice(0, TOP_N)
+      .reverse(); //Calcule top 10
+
+    if (!ranked.length) return;
+
+    xBar.domain([0, ranked[ranked.length - 1].val * 1.12]); //Échelle X avec marge
+    yBar.domain(ranked.map(d => d.name)); //Échelle Y avec noms
+
+    xAxisG.transition().duration(duration) //Anime l'axe X
+      .call(d3.axisTop(xBar).ticks(5).tickFormat(v => `$${(v/1000).toFixed(0)}k`))
+      .call(g => g.select('.domain').remove())
+      .call(g => g.selectAll('.tick line').attr('stroke','#f3f4f6').attr('y2', bH - bM.top));
+
+    const bars = barSvg.selectAll('rect.bar')
+      .data(ranked, d => d.name);
+ //Sélection des barres existantes
+    bars.join( //création des nouvelles barres
+      enter => enter.append('rect').attr('class','bar')
+        .attr('x', bM.left)// Position X
+        .attr('height', yBar.bandwidth())// Hauteur
+        .attr('rx', 5) // Coins arrondis
+        .attr('y', d => yBar(d.name) || bH) // Position Y (hors écran si nouveau)
+        .attr('width', 0) // Largeur 0 → invisible
+        .attr('fill', d => COUNTRY_COLOR[d.name] || '#6b7280'),
+      update => update,// Rien de spécial, la transition après gère tout
+
+      //suppression des barres sorties
+      exit => exit.transition().duration(duration).attr('width', 0).attr('opacity',0).remove()
+    )//Anime les barres
+    .transition().duration(duration).ease(d3.easeQuadInOut)
+      .attr('y', d => yBar(d.name))// Nouvelle position Y
+      .attr('width', d => xBar(d.val) - bM.left)// Nouvelle largeur
+      .attr('height', yBar.bandwidth())// Nouvelle hauteur
+      .attr('fill', d => COUNTRY_COLOR[d.name] || '#6b7280'); // Couleur
+
+
+      //Gestion des éthiquettes
+    const labels = barSvg.selectAll('text.bar-label')
+      .data(ranked, d => d.name);
+
+    labels.join(
+      enter => enter.append('text').attr('class','bar-label')
+        .attr('text-anchor','end')
+        .attr('dominant-baseline','central')
+        .attr('font-family',"'DM Sans', sans-serif")
+        .attr('font-size', 12).attr('fill','#374151')
+        .attr('x', bM.left - 8)
+        .attr('y', d => yBar(d.name) + yBar.bandwidth()/2 || bH),
+      update => update,
+      exit => exit.transition().duration(duration).attr('opacity',0).remove()
+    )//Anime les noms
+    .text(d => d.name) // Met le nom du pays
+    .transition().duration(duration)
+      .attr('y', d => yBar(d.name) + yBar.bandwidth()/2);
+
+    const vals = barSvg.selectAll('text.bar-val')
+      .data(ranked, d => d.name);
+//Gestion des valeurs (nombres)
+    vals.join(
+      enter => enter.append('text').attr('class','bar-val')
+        .attr('dominant-baseline','central')
+        .attr('font-family',"'DM Sans', sans-serif")
+        .attr('font-size', 11).attr('font-weight', 600)
+        .attr('fill', d => COUNTRY_COLOR[d.name] || '#6b7280')
+        .attr('y', d => yBar(d.name) + yBar.bandwidth()/2 || bH)
+        .attr('x', d => xBar(d.val) + 6),
+      update => update,
+      exit => exit.transition().duration(duration).attr('opacity',0).remove()
+    )//Anime les valeurs (chiffres qui défilent)
+    .transition().duration(duration)
+      .attr('y', d => yBar(d.name) + yBar.bandwidth()/2)
+      .attr('x', d => xBar(d.val) + 6)
+      .attr('fill', d => COUNTRY_COLOR[d.name] || '#6b7280')
+      //texttxeen est speciale il anime le texte lui-même (les chiffres défilent).
+      .textTween(function(d) { // ← Animation des NOMBRES !
+        const prev = this._prev || 0;// Valeur précédente
+        const interp = d3.interpolateNumber(prev, d.val);// Interpolation
+        this._prev = d.val;// Stocke pour prochaine fois
+        return t => `$${d3.format(",.0f")(interp(t))}`; // Retourne valeur formatée
+      });
+  }
+
+  // Lancer l'animation
+  function playRace() {
+    if (raceTimer) return;
+    if (raceYear >= 2022) resetRace();
+    document.getElementById('btn-play').textContent = '⏸ Pause';
+    document.getElementById('btn-play').onclick = pauseRace;
+
+    raceTimer = d3.interval(() => {
+      raceYear++;
+      updateBars(raceYear, 900);
+      if (raceYear >= 2022) {
+        raceTimer.stop(); raceTimer = null;
+        document.getElementById('btn-play').textContent = '▶ Play';
+        document.getElementById('btn-play').onclick = playRace;
+      }
+    }, 1000);
+  }
+
+  function pauseRace() {
+    if (raceTimer) { raceTimer.stop(); raceTimer = null; }
+    document.getElementById('btn-play').textContent = '▶ Play';
+    document.getElementById('btn-play').onclick = playRace;
+  }
+
+  function resetRace() {
+    pauseRace();
+    updateBars(2000, 400);
+  }
+
+  function jumpToYear(year) {
+    pauseRace();
+    updateBars(+year, 300);
+  }
+
+  // Initialiser
+
+  // ----------------------------------------------------------------
+  // SCATTER PLOT PIB vs IDH — données 2022
+  // ----------------------------------------------------------------
+  const scatterData = [];
+
+  let sSvg, xS, yS, rS;
+
+  function initScatter() { /*initialise le graphique à bulles (scatter plot) qui montre la relation
+     entre PIB par habitant et IDH*/
+    sSvg = d3.select('#scatter-svg');//Sélectionne l'élément SVG qui contiendra le graphique
+    const sW = 500, sH = 360; //Dimensions et marges
+    const sM = { top:20, right:20, bottom:50, left:55 };
+    sSvg.attr('viewBox', `0 0 ${sW} ${sH}`); //Définition de la zone de dessin
+    window.__scatterDims = { sW, sH, sM }; //Stockage des dimensions
+
+    xS = d3.scaleLog()//Car le PIB varie de 1k a 1k a 100k+
+    .domain([1000, 100000]).range([sM.left, sW - sM.right]); //Pixels de gauche à droite
+    yS = d3.scaleLinear().domain([0.5, 1.0]).range([sH - sM.bottom, sM.top]);//Progression régulière
+    rS = d3.scaleSqrt().domain([5, 1500]).range([4, 28]); // Rayon des bulles:La surface est proportionnelle à la population en utilsant la racine carre
+/*Logarithmique : 1k   3k   10k  30k   100k
+                ├─────┼─────┼─────┼─────┤
+                (mieux réparti)*/
+
+    //Construction de l'axe X
+    sSvg.append('g')
+      .attr('transform', `translate(0,${sH - sM.bottom})`)
+      .call(d3.axisBottom(xS).ticks(5, '$,.0s'))
+      .call(g => g.select('.domain').remove())  // Enlève le contour
+      .call(g => g.selectAll('.tick line').remove());
+
+// Construction de l'axe Y
+    sSvg.append('g')
+      .attr('transform', `translate(${sM.left},0)`)
+      .call(d3.axisLeft(yS).ticks(6))
+      .call(g => g.select('.domain').remove())
+      .call(g => g.selectAll('.tick line').attr('stroke','#f3f4f6').attr('x2', sW - sM.left - sM.right));
+      //// Traverse tout le graphique (grille horizontale)
+
+      // Étiquettes des axes : X
+    sSvg.append('text')
+      .attr('x', sW/2).attr('y', sH - 8)
+      .attr('text-anchor','middle')
+      // Centré
+      .attr('font-size',11).attr('fill','#6b7280') // Gris
+      .attr('font-family',"'DM Sans', sans-serif")
+      .text('PIB par habitant (USD, échelle log)');
+
+      //Étiquette de l'axe Y
+    sSvg.append('text')
+      .attr('transform','rotate(-90)')
+      .attr('x', -sH/2).attr('y', 14)
+      .attr('text-anchor','middle').attr('font-size',11).attr('fill','#6b7280')
+      .attr('font-family',"'DM Sans', sans-serif")
+      .text('IDH');
+  }
+
+  function drawScatter() {
+    const regressionLine = [
+      { x:1000,   y:0.545 },
+      { x:3000,   y:0.680 },
+      { x:10000,  y:0.790 },
+      { x:30000,  y:0.870 },
+      { x:65000,  y:0.930 },
+      { x:100000, y:0.965 }
+    ];
+
+    sSvg.append('path')
+      .datum(regressionLine)
+      .attr('fill','none').attr('stroke','#d97706').attr('stroke-width',1.5)
+      .attr('stroke-dasharray','5 4').attr('opacity',.5)
+      .attr('d', d3.line().x(d => xS(d.x)).y(d => yS(d.y)).curve(d3.curveCatmullRom));
+
+    const tts = document.getElementById('tt-scatter');
+    const ttsName = document.getElementById('tts-name');
+    const ttsVal  = document.getElementById('tts-val');
+
+    sSvg.selectAll('circle.bubble')
+      .data(scatterData)
+      .join('circle')
+        .attr('class','bubble')
+        .attr('cx', d => xS(d.gdp))
+        .attr('cy', d => yS(d.hdi))
+        .attr('r', 0)
+        .attr('fill','#0f9b8e').attr('opacity',.7)
+        .attr('stroke','white').attr('stroke-width',1.5)
+        .attr('cursor','pointer')
+        .on('mousemove', (event, d) => {
+          ttsName.textContent = d.name;
+          ttsVal.textContent  = `PIB: $${Math.round(d.gdp).toLocaleString('fr')} · IDH: ${d.hdi.toFixed(3)} · Pop: ${Math.round(d.pop)}M`;
+          tts.style.left = `${event.clientX+12}px`;
+          tts.style.top  = `${event.clientY-10}px`;
+          tts.classList.add('visible');
+        })
+        .on('mouseleave', () => tts.classList.remove('visible'))
+        .transition().delay((d, i) => i * 50).duration(500).ease(d3.easeBackOut)
+          .attr('r', d => rS(d.pop));
+
+    const LABEL_NAMES = new Set(["États-Unis","Chine","Inde","Norvège","Nigeria","Pakistan","Brésil","Russie","Afrique du Sud"]);
+    sSvg.selectAll('text.bubble-label')
+      .data(scatterData.filter(d => LABEL_NAMES.has(d.name)))
+      .join('text')
+        .attr('class','bubble-label')
+        .attr('x', d => xS(d.gdp))
+        .attr('y', d => yS(d.hdi) - rS(d.pop) - 4)
+        .attr('text-anchor','middle')
+        .attr('font-size',10).attr('fill','#374151')
+        .attr('font-family',"'DM Sans', sans-serif")
+        .text(d => d.name);
+  }
+
+  // ----------------------------------------------------------------
+  // CHARGEMENT DES DONNÉES CSV RÉELLES
+  // ----------------------------------------------------------------
+  const countryNamesByCode = {};
+  const popSeriesByCode = {};
+  const growthSeriesByCode = {};
+  const giniSeriesByCode = {};
+  const hdiSeriesByCode = {};
+
+  // Ensemble des vrais pays WDI.
+  // Très important : on exclut ici les agrégats Banque mondiale
+  // (ex: AFE, EAP, HIC, WLD, etc.) pour éviter de fausser le PIB total.
+  const validCountryCodes = new Set();
+
+  const isoToFrenchName = {
+    USA:"États-Unis", CHN:"Chine", DEU:"Allemagne", FRA:"France", GBR:"Royaume-Uni",
+    JPN:"Japon", IND:"Inde", BRA:"Brésil", RUS:"Russie", AUS:"Australie",
+    CAN:"Canada", ZAF:"Afrique du Sud", NGA:"Nigeria", MEX:"Mexique", SAU:"Arabie Saoudite",
+    NOR:"Norvège", SWE:"Suède", ESP:"Espagne", ITA:"Italie", KOR:"Corée du Sud",
+    TUN:"Tunisie", DZA:"Algérie", MAR:"Maroc", EGY:"Égypte", PAK:"Pakistan",
+    IRL:"Irlande", DNK:"Danemark", NLD:"Pays-Bas", FIN:"Finlande", AUT:"Autriche",
+    CHE:"Suisse", BEL:"Belgique", LUX:"Luxembourg", SGP:"Singapour", POL:"Pologne", TUR:"Turquie"
+  };
+
+  const countryPaletteByRegion = {
+    rich_teal: ["LUX","CHE","NOR","IRL","DNK","NLD","SWE","DEU","AUT","FIN","FRA","BEL"],
+    blue: ["USA","CAN"],
+    amber: ["JPN","KOR","SGP","SAU"],
+    coral: ["AUS","BRA","TUR","MEX","DZA","MAR","TUN","ZAF","EGY","RUS"],
+    teal: ["CHN","IND","ESP","ITA","POL","GBR","PAK","NGA"]
+  };
+
+  function assignCountryColors() {
+    Object.keys(isoToFrenchName).forEach(iso => {
+      if (countryPaletteByRegion.rich_teal.includes(iso)) COUNTRY_COLOR[isoToFrenchName[iso]] = "#0f9b8e";
+      else if (countryPaletteByRegion.blue.includes(iso)) COUNTRY_COLOR[isoToFrenchName[iso]] = "#2563eb";
+      else if (countryPaletteByRegion.amber.includes(iso)) COUNTRY_COLOR[isoToFrenchName[iso]] = "#d97706";
+      else if (countryPaletteByRegion.coral.includes(iso)) COUNTRY_COLOR[isoToFrenchName[iso]] = "#e05c3a";
+      else COUNTRY_COLOR[isoToFrenchName[iso]] = "#14b8a6";
+    });
+  }
+
+  function parseNum(v) {
+    const n = parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function closestValue(series, year) {
+    if (!series) return null;
+    if (series[year] != null) return series[year];
+    const years = Object.keys(series).map(Number).sort((a, b) => Math.abs(a - year) - Math.abs(b - year));
+    return years.length ? series[years[0]] : null;
+  }
+
+  async function loadCountryNames() {
+    const text = await fetch('data/economie/WDI_CSV/WDICountry.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row["Country Code"] || "").trim();
+      const name = (row["Short Name"] || row["Table Name"] || "").trim();
+      const region = (row["Region"] || "").trim();
+
+      if (code && name) countryNamesByCode[code] = name;
+
+      // Un vrai pays WDI possède généralement une région non vide.
+      // Les agrégats régionaux / mondiaux ont souvent Region vide.
+      if (code && code.length === 3 && region) {
+        validCountryCodes.add(code);
+      }
+    });
+  }
+
+  async function loadWDI() {
+    const text = await fetch('data/economie/WDI_CSV/WDICSV.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row["Country Code"] || "").trim();
+      const indicator = (row["Indicator Code"] || "").trim();
+      if (!code || code.length !== 3) return;
+
+      for (let year = 1960; year <= 2025; year++) {
+        const value = parseNum(row[String(year)]);
+        if (value == null) continue;
+
+        if (indicator === 'NY.GDP.PCAP.CD' && value > 0) {
+          const name = isoToFrenchName[code] || countryNamesByCode[code] || code;
+          if (!GDP_SERIES[name]) GDP_SERIES[name] = {};
+          GDP_SERIES[name][year] = value;
+        }
+
+        if (indicator === 'SP.POP.TOTL' && value > 0) {
+          if (!popSeriesByCode[code]) popSeriesByCode[code] = {};
+          popSeriesByCode[code][year] = value / 1000000; // stockée en millions
+        }
+
+        if (indicator === 'NY.GDP.MKTP.KD.ZG') {
+          if (!growthSeriesByCode[code]) growthSeriesByCode[code] = {};
+          growthSeriesByCode[code][year] = value;
+        }
+
+        if (indicator === 'SI.POV.GINI') {
+          if (!giniSeriesByCode[code]) giniSeriesByCode[code] = {};
+          giniSeriesByCode[code][year] = value;
+        }
+      }
+    });
+  }
+
+  async function loadHDI() {
+    const text = await fetch('data/economie/hdi_data.csv').then(r => r.text());
+    const rows = d3.csvParse(text);
+
+    rows.forEach(row => {
+      const code = (row.iso3 || '').trim();
+      if (!code) return;
+      if (!hdiSeriesByCode[code]) hdiSeriesByCode[code] = {};
+      for (let year = 1990; year <= 2022; year++) {
+        const value = parseNum(row[`hdi_${year}`]);
+        if (value != null && value > 0) hdiSeriesByCode[code][year] = value;
+      }
+    });
+  }
+
+  function buildScatterData() {
+    const targetCodes = [
+      "USA","CHN","DEU","FRA","JPN","IND","BRA","RUS","AUS","CAN","ZAF","NGA",
+      "NOR","SWE","ESP","ITA","TUN","MAR","DZA","PAK","MEX","KOR","TUR","EGY"
+    ];
+
+    targetCodes.forEach(code => {
+      const name = isoToFrenchName[code] || countryNamesByCode[code] || code;
+      const gdp = getGDP(name, 2022);
+      const hdi = closestValue(hdiSeriesByCode[code], 2022);
+      const pop = closestValue(popSeriesByCode[code], 2022);
+
+      if (gdp && hdi && pop) {
+        scatterData.push({ name, gdp, hdi, pop, code });
+      }
+    });
+  }
+
+  function updateStatsCards() {
+    let totalGDP = 0;
+    let totalHDI = 0;
+    let hdiCount = 0;
+    let growthWeighted = 0;
+    let growthPop = 0;
+    let giniValues = [];
+
+    // On boucle uniquement sur les vrais pays.
+    // Cela évite d’ajouter en plus les agrégats régionaux / mondiaux,
+    // qui multipliaient artificiellement le total.
+    validCountryCodes.forEach(code => {
+      const name = isoToFrenchName[code] || countryNamesByCode[code] || code;
+      const gdpPc = getGDP(name, 2022);
+      const pop = closestValue(popSeriesByCode[code], 2022); // en millions
+      const growth = closestValue(growthSeriesByCode[code], 2022);
+      const hdi = closestValue(hdiSeriesByCode[code], 2022);
+      const gini = closestValue(giniSeriesByCode[code], 2022) ?? closestValue(giniSeriesByCode[code], 2021);
+
+      // PIB total = PIB/hab * population réelle.
+      // pop est stockée en millions => on reconvertit en individus.
+      if (gdpPc != null && pop != null && gdpPc > 0 && gdpPc < 200000) {
+        totalGDP += gdpPc * (pop * 1_000_000);
+      }
+
+      // Croissance moyenne pondérée par la population.
+      if (growth != null && pop != null && pop > 0) {
+        growthWeighted += growth * pop;
+        growthPop += pop;
+      }
+
+      if (hdi != null && hdi > 0) {
+        totalHDI += hdi;
+        hdiCount++;
+      }
+
+      if (gini != null && gini > 0) {
+        giniValues.push(gini);
+      }
+    });
+
+    const growth = growthPop ? growthWeighted / growthPop : null;
+    const avgHDI = hdiCount ? totalHDI / hdiCount : null;
+    const avgGini = giniValues.length ? d3.mean(giniValues) / 100 : null;
+
+    // Conversion dollars -> trillions USD
+    document.getElementById('stat-gdp-total').textContent =
+      totalGDP ? `$${(totalGDP / 1e12).toFixed(1)}T` : '—';
+
+    document.getElementById('stat-growth').textContent =
+      growth != null ? `${growth >= 0 ? '+' : ''}${growth.toFixed(1)}%` : '—';
+
+    document.getElementById('stat-hdi').textContent =
+      avgHDI != null ? avgHDI.toFixed(3) : '—';
+
+    document.getElementById('stat-gini').textContent =
+      avgGini != null ? avgGini.toFixed(2) : '—';
+  }
+
+  function buildLayout() {
+    const container = document.getElementById('dashboard-container');
+    container.innerHTML = `
+      <div class="dashboard">
+
+        <!-- BAR CHART RACING -->
+        <div class="card" style="grid-column: span 2;">
+          <div class="card-header">
+            <h3>Top 10 pays — PIB par habitant (USD)</h3>
+            <p>Classement animé de 2000 à 2022 · Cliquer Play pour lancer</p>
+          </div>
+
+          <div class="controls">
+            <button class="btn primary" id="btn-play" onclick="playRace()">▶ Play</button>
+            <button class="btn" onclick="resetRace()">↺ Réinitialiser</button>
+            <span id="year-badge">2000</span>
+            <input type="range" id="race-slider" min="2000" max="2022" value="2000" step="1"
+                   style="flex:1; accent-color:var(--amber);"
+                   oninput="jumpToYear(this.value)" />
+          </div>
+
+          <svg id="bar-svg"></svg>
+        </div>
+
+        <!-- SCATTER PLOT PIB vs IDH -->
+        <div class="card">
+          <div class="card-header">
+            <h3>PIB/hab vs Indice de développement humain</h3>
+            <p>Chaque bulle = un pays · Taille = population · 2022</p>
+          </div>
+          <svg id="scatter-svg"></svg>
+        </div>
+
+        <!-- RÉSUMÉ STATISTIQUES MONDIALES -->
+        <div class="card">
+          <div class="card-header">
+            <h3>Économie mondiale — Chiffres clés 2022</h3>
+            <p>Données consolidées Banque mondiale</p>
+          </div>
+          <div class="card-body">
+            <div class="stats-grid" style="grid-column:unset;">
+              <div class="stat-box amber">
+                <div class="s-label">PIB mondial total</div>
+                <div class="s-val" id="stat-gdp-total">—</div>
+                <div class="s-sub">Trillions USD</div>
+              </div>
+              <div class="stat-box teal">
+                <div class="s-label">Croissance globale 2022</div>
+                <div class="s-val" id="stat-growth">—</div>
+                <div class="s-sub">Moyenne pondérée</div>
+              </div>
+              <div class="stat-box blue">
+                <div class="s-label">IDH moyen mondial</div>
+                <div class="s-val" id="stat-hdi">—</div>
+                <div class="s-sub">Données PNUD</div>
+              </div>
+              <div class="stat-box coral">
+                <div class="s-label">Inégalités (Gini mondial)</div>
+                <div class="s-val" id="stat-gini">—</div>
+                <div class="s-sub">Moyenne des pays disponibles</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    `;
+  }
+
+  async function initEconomy() {//hef d'orchestre du dashboard
+    try {
+      await Promise.all([loadCountryNames(), loadWDI(), loadHDI()]);
+      //Charge 3 fichiers CSV en parallèle
+      assignCountryColors();//Attribue une couleur par région géographique
+      buildScatterData();//Prépare les données du graphique à bulles
+      buildLayout();//Génère la structure HTML du dashboard
+      initBars();//Initialise le bar chart racing
+      updateBars(2000, 0);//Affiche le classement de l'an 2000 (sans animation)
+      initScatter();//Initialise le scatter plot
+      drawScatter();//Dessine les bulles et la ligne de régression
+      updateStatsCards();//Calcule et affiche les statistiques mondiales
+    } catch (error) {
+      console.error(error);
+      document.getElementById('dashboard-container')//Affiche un message d'erreur dans l'interface
+      .innerHTML = `
+        <div class="error-message">
+          ❌ Erreur de chargement des données économiques.<br><br>
+          Vérifiez les fichiers du dossier <strong>data/economie/</strong>.
+        </div>
+      `;
+    }
+  }
+
+  initEconomy();
+  </script>
+</body>
+</html>
